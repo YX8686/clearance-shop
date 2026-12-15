@@ -1832,6 +1832,15 @@ const server = http.createServer(async (req, res)=>{
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); res.end(method==='HEAD'?'':html); return;
     }
 
+    // 手机录单公网入口（柒木 12-15）：纯静态离线录单页，走公网商城域名，4G/任何WiFi都能打开
+    if((method==='GET'||method==='HEAD') && (pathname==='/mobile-order'||pathname==='/mobile-order.html')){
+      let mbuf;
+      try { mbuf = fs.readFileSync(path.join(PUBLIC,'mobile-order.html')); }
+      catch(e){ mbuf = null; }
+      if(!mbuf){ res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'}); res.end('Not found'); return; }
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'}); res.end(method==='HEAD'?'':mbuf); return;
+    }
+
     if(method==='GET' && pathname==='/admin'){
       fs.readFile(path.join(PUBLIC,'admin.html'), (err, buf)=>{
         if(err){ res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'}); res.end('Not found'); return; }
