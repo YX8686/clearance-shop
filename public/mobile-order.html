@@ -414,14 +414,23 @@ function matchOne(rawName, rawSpec, products, aliases) {
       if (sp && pKey && (pKey.includes(sp) || sp.includes(pKey))) { specHit = true; break; }
       if (sp && pSpec && (pSpec.includes(sp) || sp.includes(pSpec))) { specHit = true; break; }
     }
-    if (score > 0 && specHit) score += 20;
-    // 同名多规格、用户写了规格却不匹配 → 重罚，防止"裸"匹配到"盒装"
-    if (score > 0 && !specHit && specs.length && pSpec) score -= 25;
-    // 多规格同名时，无规格输入降低确定性
-    if (score > 0 && !specs.length && pSpec) score -= 2;
-
-    if (score > 0) scored.push({ product: p, score });
+    if (score > 0) scored.push({ product: p, base: score, specHit });
   }
+
+  // 用户写的规格是否「有效」：只要有一个候选命中它就算有效。
+  // 若一个都命不中（如注水王「一包」「5ml」，SKU规格却是 10瓶*10包 / 100ml），
+  // 说明这只是包装/容量描述、不是区分规格的词 → 不计重罚、也不阻止消歧。
+  const anySpecHit = specs.length > 0 && scored.some(s => s.specHit);
+  scored.forEach(function (s) {
+    let score = s.base;
+    if (score > 0 && s.specHit) score += 20;
+    // 同名多规格、用户写了【有效】规格却不命中该候选 → 重罚，防止"裸"匹配到"盒装"
+    // 规格对所有候选都无效时不罚（否则注水王「一包」两个并列低估→误判未匹配）
+    if (score > 0 && !s.specHit && specs.length && s.product.spec && anySpecHit) score -= 25;
+    // 多规格同名时，无规格输入降低确定性
+    if (score > 0 && !specs.length && s.product.spec) score -= 2;
+    s.score = score;
+  });
 
   scored.sort((a, b) => b.score - a.score);
   if (!scored.length) return { matched: false, product: null, box: '', candidates: [], score: 0, needConfirm: true };
@@ -432,10 +441,11 @@ function matchOne(rawName, rawSpec, products, aliases) {
   // 多候选（歧义）或低分模糊匹配一律不算成功 —— 宁可标"未匹配缺货"，绝不擅自替换用户的品名/箱号。
   let candidates = scored.filter(s => topScore - s.score <= 2).map(s => s.product);
   let pick = candidates.length === 1 ? candidates[0] : null;
-  // 安全消歧（柒木 12-16「注水王」裸写匹配不上）：
-  // 同名多规格并列、用户没写规格时，若候选中「恰好只有一个常用款」→ 采用该常用款。
+  // 安全消歧（柒木 12-16「注水王」匹配不上）：
+  // 同名多规格并列、且用户没写规格或写的规格对所有候选都无效时，
+  // 若候选中「恰好只有一个常用款」→ 采用该常用款。
   // 只在 2+候选且恰 1 常用时生效；奇迹胶原/灵芝油/芋螺肽霜/微雕霜/女鬼次抛全常用、银离子等全非常用，均不受影响。
-  if (!pick && candidates.length > 1 && !String(rawSpec || '').trim()) {
+  if (!pick && candidates.length > 1 && !anySpecHit) {
     const frequentOnes = candidates.filter(p => p.frequent !== false);
     if (frequentOnes.length === 1) pick = frequentOnes[0];
   }
